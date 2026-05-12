@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Retro EEG Visualizer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        :root {
+            --vintage-beige: #f3e9d2;
+            --vintage-red: #c53030;
+            --vintage-black: #1a1a1a;
+        }
+
+        body {
+            background-color: #d4a373; 
+            background-image: radial-gradient(circle, rgba(255,255,255,0.1) 1px, transparent 1px);
+            background-size: 20px 20px;
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            user-select: none;
+        }
+
+        .player-body {
+            background-color: var(--vintage-beige);
+            border-radius: 8px;
+            box-shadow: 10px 20px 50px rgba(0,0,0,0.4);
+            border-bottom: 15px solid var(--vintage-red);
+            position: relative;
+        }
+
+        .record {
+            background: radial-gradient(circle, #333 0%, #000 40%, #111 41%, #000 100%);
+            border-radius: 50%;
+            transition: transform 1s ease-in-out;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+        }
+        .record.playing {
+            animation: rotate 3s linear infinite;
+        }
+        @keyframes rotate {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        .record-label {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 35%;
+            height: 35%;
+            background-color: var(--vintage-red);
+            border-radius: 50%;
+            border: 2px solid #fff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 8px;
+            font-weight: bold;
+            color: white;
+            text-align: center;
+        }
+
+        .tone-arm {
+            position: absolute;
+            top: 10%;
+            right: 15%;
+            width: 12px;
+            height: 150px;
+            background: #222;
+            transform-origin: top center;
+            transition: transform 0.8s cubic-bezier(0.4, 0, 0.2, 1);
+            transform: rotate(-30deg);
+            z-index: 20;
+            border-radius: 6px;
+        }
+        .tone-arm.playing {
+            transform: rotate(15deg);
+        }
+
+        .push-button {
+            background-color: #eee;
+            border: 1px solid #ccc;
+            border-bottom: 4px solid #bbb;
+            transition: all 0.1s;
+        }
+        .push-button.active {
+            background-color: var(--vintage-red);
+            color: white;
+            border-bottom-color: #822;
+        }
+
+        .power-toggle-btn.on {
+            background-color: #ef4444;
+            color: white;
+            box-shadow: 0 0 10px rgba(239, 68, 68, 0.4);
+        }
+        .power-toggle-btn.off {
+            background-color: #1e293b;
+            color: white;
+        }
+
+        .speaker-grill {
+            display: grid;
+            grid-template-columns: repeat(1, 1fr);
+            gap: 3px;
+        }
+        .grill-line {
+            height: 2px;
+            background-color: rgba(0,0,0,0.1);
+            border-radius: 1px;
+        }
+
+        #status-panel {
+            transition: background-color 0.5s ease, color 0.5s ease;
+        }
+
+        @keyframes glow-soft {
+            0%, 100% { 
+                box-shadow: 0 0 5px rgba(239, 68, 68, 0.6), 0 0 10px rgba(239, 68, 68, 0.4); 
+                filter: brightness(1);
+            }
+            50% { 
+                box-shadow: 0 0 12px rgba(239, 68, 68, 0.9), 0 0 20px rgba(239, 68, 68, 0.6); 
+                filter: brightness(1.3);
+            }
+        }
+        .led-active {
+            animation: glow-soft 2s ease-in-out infinite;
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8 flex items-center justify-center min-h-screen text-slate-800">
+
+    <div class="player-body w-full max-w-5xl p-6 md:p-10 flex flex-col md:flex-row gap-8 shadow-2xl">
+        
+        <div class="relative flex-1 flex flex-col bg-black/5 rounded-lg p-6 shadow-inner">
+            <div class="tone-arm" id="tone-arm"></div>
+            
+            <div class="flex flex-col items-center justify-center py-4">
+                <div id="record-disk" class="record w-64 h-64 md:w-80 md:h-80 relative">
+                    <div class="record-label">
+                        <div>
+                            <div class="text-[10px]">VISUAL</div>
+                            <div class="text-[6px] opacity-80 uppercase tracking-tighter" id="label-mode">MONITOR</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex gap-6 mt-6 items-stretch">
+                <div class="flex flex-col justify-center p-4 bg-white/20 rounded-lg border border-black/5 min-w-[140px]">
+                    <h3 class="text-[8px] font-bold opacity-50 uppercase tracking-widest mb-2 text-center">Power System</h3>
+                    <button id="main-power-btn" class="power-toggle-btn off w-full py-4 text-[12px] font-black rounded-md shadow-md border-b-4 border-black/20 uppercase tracking-widest">
+                        START
+                    </button>
+                </div>
+
+                <div class="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4 h-full">
+                    <div class="bg-white/40 p-3 rounded-lg shadow-inner border border-black/5 flex flex-col justify-between">
+                        <h3 class="text-[9px] font-bold opacity-50 uppercase tracking-widest mb-1">Signal Monitor</h3>
+                        <canvas id="timeCanvas" class="w-full h-16 opacity-80"></canvas>
+                    </div>
+                    
+                    <div id="status-panel" class="bg-slate-800 text-emerald-400 p-3 rounded shadow-inner border-t-4 border-slate-900 flex flex-col justify-between">
+                        <div class="flex justify-between text-[8px] opacity-60">
+                            <span>BAND FREQ</span>
+                            <span>STATUS</span>
+                        </div>
+                        <div class="flex justify-between items-baseline">
+                            <span id="current-mode-display" class="text-sm font-bold truncate mr-2">STANDBY</span>
+                            <span id="hz-display" class="text-xl">0.0<span class="text-[10px] ml-1">Hz</span></span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="w-full md:w-80 flex flex-col gap-4">
+            <div class="border-2 border-black/10 p-3 rounded flex justify-between items-center bg-white/50">
+                <div>
+                    <h1 class="text-xl font-black italic tracking-tighter text-slate-800 leading-none">EEG VISUALIZER</h1>
+                    <p class="text-[8px] font-bold opacity-50 mt-1">PORTABLE EEG MONITOR GP-N3R</p>
+                </div>
+                <div class="w-8 h-8 rounded-full border-2 border-slate-300 flex items-center justify-center bg-white/30 shadow-inner">
+                    <div class="w-2.5 h-2.5 bg-red-900 rounded-full transition-all duration-700" id="power-led"></div>
+                </div>
+            </div>
+
+            <div class="speaker-grill px-2">
+                <div class="grill-line"></div><div class="grill-line"></div><div class="grill-line"></div>
+                <div class="grill-line"></div><div class="grill-line"></div><div class="grill-line"></div>
+            </div>
+
+            <div class="grid grid-cols-1 gap-2 mt-2">
+                <button onclick="setMode('High_Theta')" id="btn-High_Theta" class="push-button p-3 text-[10px] font-bold rounded uppercase tracking-widest">Theta (High)</button>
+                <div class="grid grid-cols-2 gap-2">
+                    <button onclick="setMode('Low_Alpha')" id="btn-Low_Alpha" class="push-button p-2 text-[10px] font-bold rounded">ALPHA (L)</button>
+                    <button onclick="setMode('High_Alpha')" id="btn-High_Alpha" class="push-button p-2 text-[10px] font-bold rounded">ALPHA (H)</button>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <button onclick="setMode('Low_Beta')" id="btn-Low_Beta" class="push-button p-2 text-[10px] font-bold rounded">BETA (L)</button>
+                    <button onclick="setMode('High_Beta')" id="btn-High_Beta" class="push-button p-2 text-[10px] font-bold rounded">BETA (H)</button>
+                </div>
+            </div>
+
+            <div class="mt-auto pt-4 border-t border-black/5">
+                <a id="youtube-link" href="#" target="_blank" class="group flex items-center bg-white/60 p-3 rounded-lg hover:bg-red-50 transition-all border border-black/5 shadow-sm">
+                    <div class="w-10 h-10 bg-red-600 rounded flex items-center justify-center text-white mr-3 shadow-md group-hover:scale-105 transition-transform">
+                        <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M19.615 3.184c-3.604-.246-11.631-.245-15.23 0-3.897.266-4.356 2.62-4.385 8.816.029 6.185.484 8.549 4.385 8.816 3.6.245 11.626.246 15.23 0 3.897-.266 4.356-2.62 4.385-8.816-.029-6.185-.484-8.549-4.385-8.816zm-10.615 12.816v-8l8 3.993-8 4.007z"/></svg>
+                    </div>
+                    <div>
+                        <p class="text-[9px] font-bold opacity-40 uppercase tracking-widest">YouTube Music</p>
+                        <p class="text-[11px] font-black text-slate-800 leading-tight">プレイリストを開く</p>
+                    </div>
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- YouTube 隠しプレイヤーのコンテナ -->
+    <div id="yt-player-wrap" style="position:absolute; top:-999px;">
+        <div id="player"></div>
+    </div>
+
+    <script src="https://www.youtube.com/iframe_api"></script>
+
+    <script>
+        const BUFFER_SIZE = 512;
+        let isPlaying = false;
+        let currentMode = 'High_Alpha';
+        
+        const amplitude = 4.5;
+        const speed = 1.0;
+
+        const BANDS = {
+            'High_Theta': { range: [6, 7.9], color: '#3b82f6', music: 'MEDITATION', url: 'https://www.youtube.com/watch?v=DpDCJrZL4FU&list=RDDpDCJrZL4FU&start_radio=1' },
+            'Low_Alpha':  { range: [8, 9.9], color: '#4ade80', music: 'RELAX (L)', url: 'https://www.youtube.com/watch?v=249YdrcCL0Y&list=RD249YdrcCL0Y&start_radio=1' },
+            'High_Alpha': { range: [10, 12.9], color: '#10b981', music: 'FOCUS (H)', url: 'https://music.youtube.com/playlist?list=PLPm7yOOr46CrQoFNsacEkM35GxNsub0WJ' },
+            'Low_Beta':   { range: [13, 19.9], color: '#fb923c', music: 'COGNITIVE', url: 'https://music.youtube.com/playlist?list=PLPm7yOOr46CqKN6JqXG-BpkG3pDZZ74AH' },
+            'High_Beta':  { range: [20, 29.9], color: '#ef4444', music: 'INTENSE', url: 'https://music.youtube.com/playlist?list=PLPm7yOOr46CowbZGxWUt12CKNsdLFAfv_' }
+        };
+
+        let signalData = new Array(BUFFER_SIZE).fill(0);
+        let pinkNoiseState = 0;
+
+        const timeCanvas = document.getElementById('timeCanvas');
+        const timeCtx = timeCanvas.getContext('2d');
+        const hzDisplay = document.getElementById('hz-display');
+        const modeDisplay = document.getElementById('current-mode-display');
+        const statusPanel = document.getElementById('status-panel');
+        const labelMode = document.getElementById('label-mode');
+        const youtubeLink = document.getElementById('youtube-link');
+        const record = document.getElementById('record-disk');
+        const toneArm = document.getElementById('tone-arm');
+        const powerBtn = document.getElementById('main-power-btn');
+        const powerLed = document.getElementById('power-led');
+
+        // --- オーディオ・YouTube API 制御用の変数 ---
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        let oscillator, gainNode;
+        let player;
+        let isApiReady = false;
+
+        // YouTube APIの準備ができたら自動で呼ばれる
+        function onYouTubeIframeAPIReady() {
+            player = new YT.Player('player', {
+                height: '0', width: '0',
+                playerVars: { 
+                    'listType': 'playlist', 
+                    'list': 'PLPm7yOOr46CrQoFNsacEkM35GxNsub0WJ' 
+                },
+                events: { 
+                    'onReady': () => { isApiReady = true; } 
+                }
+            });
+        }
+
+        function playBrainWaveSound(freq) {
+            if (oscillator) {
+                try { oscillator.stop(); } catch(e) {}
+            }
+            oscillator = audioCtx.createOscillator();
+            gainNode = audioCtx.createGain();
+            oscillator.type = 'sine';
+            oscillator.frequency.setValueAtTime(freq * 10, audioCtx.currentTime);
+            gainNode.gain.setValueAtTime(0, audioCtx.currentTime);
+            gainNode.gain.linearRampToValueAtTime(0.05, audioCtx.currentTime + 1);
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            oscillator.start();
+        }
+
+        function setMode(modeKey) {
+            currentMode = modeKey;
+            document.querySelectorAll('.push-button').forEach(btn => btn.classList.remove('active'));
+            const targetBtn = document.getElementById(`btn-${modeKey}`);
+            if (targetBtn) targetBtn.classList.add('active');
+            
+            // 再生中なら音とYouTubeを切り替える
+            if (isPlaying) {
+                const config = BANDS[currentMode];
+                const [low, high] = config.range;
+                playBrainWaveSound((low + high) / 2);
+                
+                if (isApiReady && player) {
+                    const listMatch = config.url.match(/[&?]list=([^&]+)/);
+                    const listId = listMatch ? listMatch[1] : null;
+                    if (listId) {
+                        player.loadPlaylist({ list: listId, listType: 'playlist' });
+                    }
+                }
+            }
+            updateUI();
+        }
+
+        // --- 修正版：updateUI（再生処理をこちらから削除し、二重実行を防ぐ） ---
+        function updateUI() {
+            const config = BANDS[currentMode];
+            modeDisplay.innerText = isPlaying ? config.music : 'STANDBY';
+            labelMode.innerText = isPlaying ? currentMode.replace('_', ' ') : 'MONITOR';
+            youtubeLink.href = config.url;
+            
+            if (isPlaying) {
+                record.classList.add('playing');
+                toneArm.classList.add('playing');
+                powerLed.classList.add('led-active', 'bg-red-500');
+                powerLed.classList.remove('bg-red-900');
+                powerBtn.innerText = "STOP";
+                powerBtn.classList.replace('off', 'on');
+                statusPanel.style.backgroundColor = config.color;
+                statusPanel.style.color = '#ffffff';
+                statusPanel.style.borderTopColor = 'rgba(0,0,0,0.2)';
+            } else {
+                record.classList.remove('playing');
+                toneArm.classList.remove('playing');
+                powerLed.classList.remove('led-active', 'bg-red-500');
+                powerLed.classList.add('bg-red-900');
+                powerBtn.innerText = "START";
+                powerBtn.classList.replace('on', 'off');
+                hzDisplay.innerText = "0.0";
+                statusPanel.style.backgroundColor = '#1e293b';
+                statusPanel.style.color = '#34d399'; 
+                statusPanel.style.borderTopColor = '#0f172a';
+            }
+        }
+
+        function generateVisualSample(time) {
+            let white = (Math.random() * 2 - 1);
+            pinkNoiseState = pinkNoiseState * 0.95 + white * 0.05;
+            const breathingMod = (Math.sin(time * 0.5) * 0.3 + 0.7);
+            let noiseSignal = pinkNoiseState * 6 * breathingMod;
+
+            if (isPlaying) {
+                const [low, high] = BANDS[currentMode].range;
+                const baseFreq = (low + high) / 2;
+                let wave = Math.sin(2 * Math.PI * baseFreq * time);
+                wave += Math.sin(2 * Math.PI * (baseFreq * 1.05) * time + 0.5) * 0.5;
+                wave += Math.sin(2 * Math.PI * (baseFreq * 0.92) * time + 1.2) * 0.3;
+                return (wave * amplitude * breathingMod) + noiseSignal;
+            }
+            return noiseSignal * 0.4;
+        }
+
+        let visualTime = 0;
+        function animate() {
+            visualTime += 0.016 * speed;
+            const newSample = generateVisualSample(visualTime);
+            signalData.push(newSample);
+            signalData.shift();
+
+            const w = timeCanvas.width = timeCanvas.clientWidth;
+            const h = timeCanvas.height = timeCanvas.clientHeight;
+            timeCtx.clearRect(0, 0, w, h);
+            timeCtx.beginPath();
+            timeCtx.strokeStyle = isPlaying ? BANDS[currentMode].color : '#555';
+            timeCtx.lineWidth = 2;
+            
+            for (let i = 0; i < BUFFER_SIZE; i++) {
+                const x = (i / BUFFER_SIZE) * w;
+                const y = (h / 2) - (signalData[i] * 3.5);
+                if (i === 0) timeCtx.moveTo(x, y);
+                else timeCtx.lineTo(x, y);
+            }
+            timeCtx.stroke();
+
+            if (isPlaying) {
+                const [low, high] = BANDS[currentMode].range;
+                const jitter = (Math.random() - 0.5) * 0.1;
+                const displayHz = (low + (Math.sin(visualTime * 1.2) * 0.5 + 0.5) * (high - low) + jitter).toFixed(1);
+                hzDisplay.innerText = displayHz;
+            }
+            requestAnimationFrame(animate);
+        }
+
+        // --- 修正版：パワーボタンの処理 ---
+        powerBtn.addEventListener('click', () => {
+            // 1. AudioContextの再開（ブラウザ制限解除）
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            
+            isPlaying = !isPlaying;
+
+            if (isPlaying) {
+                // 2. YouTubeの再生（クリックイベント内で直接叩くのが重要）
+                if (isApiReady && player) {
+                    const config = BANDS[currentMode];
+                    // URLからIDを抽出（より堅牢な正規表現）
+                    const listMatch = config.url.match(/[&?]list=([^&]+)/);
+                    const listId = listMatch ? listMatch[1] : null;
+
+                    if (listId) {
+                        // プレイリストを強制ロード
+                        player.loadPlaylist({
+                            list: listId,
+                            listType: 'playlist',
+                            index: 0,
+                            startSeconds: 0
+                        });
+                        player.playVideo(); // 強制再生
+                        console.log("Playing list:", listId);
+                    }
+                }
+                
+                const [low, high] = BANDS[currentMode].range;
+                playBrainWaveSound((low + high) / 2);
+            } else {
+                if (player && isApiReady) player.pauseVideo();
+                if (gainNode) gainNode.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.5);
+            }
+            
+            updateUI();
+        });
+
+        setMode('High_Alpha');
+        animate();
+    </script>
+</body>
+</html>
